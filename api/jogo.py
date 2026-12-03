@@ -1,3 +1,18 @@
+"""Função da Vercel: POST /api/jogo. Também usada pelo servidor local (servidor.py).
+
+Uma rota só:
+  sem "sessao"   {"codigo": "PKRN-..." (opcional)}  -> começa a jornada
+  com "sessao"   {"sessao": ..., "resposta": ...}   -> próximo pedido
+
+Na Vercel o servidor não guarda nada entre uma requisição e outra. Então o estado da
+jornada viaja com o navegador, dentro de "sessao" (o "selo"): um texto
+  - cifrado: o jogador não consegue ler o que há dentro (por exemplo, a alternativa certa);
+  - autenticado: se alguém alterar o texto, ele é recusado.
+A chave vem da variável de ambiente POKERUN_SEGREDO (na Vercel: Settings > Environment
+Variables). Localmente, sem a variável, usa-se uma chave sorteada a cada execução.
+A cada resposta o navegador recebe uma "sessao" nova e deve usá-la na chamada seguinte.
+"""
+
 import base64
 import hashlib
 import hmac
@@ -13,6 +28,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import salvamento
 from jogoweb import Jogo, RespostaInvalida
 
+# selo
 
 TAMANHO_NONCE = 16
 TAMANHO_ETIQUETA = 32
@@ -57,6 +73,7 @@ def _xor(dados, fluxo):
     return bytes(a ^ b for a, b in zip(dados, fluxo))
 
 
+# Transforma um dicionário em texto seguro para enviar ao navegador.
 def lacrar(dados: dict) -> str:
     chave_cifra, chave_etiqueta = _chaves()
     bruto = zlib.compress(json.dumps(dados, separators=(",", ":")).encode("utf-8"))
@@ -66,6 +83,7 @@ def lacrar(dados: dict) -> str:
     return base64.urlsafe_b64encode(nonce + cifrado + etiqueta).decode("ascii")
 
 
+# Desfaz o `lacrar`; levanta SeloInvalido se o texto não for confiável.
 def abrir(selo: str) -> dict:
     chave_cifra, chave_etiqueta = _chaves()
     try:
@@ -88,7 +106,10 @@ def abrir(selo: str) -> dict:
     except (zlib.error, ValueError):
         raise SeloInvalido("selo corrompido")
 
-MAX_CORPO = 16384
+
+# API
+
+MAX_CORPO = 16384            # bytes aceitos no corpo de um POST
 
 
 def _com_sessao(jogo, resposta):
@@ -136,6 +157,9 @@ def jogar(corpo):
         return responder(corpo)
     return novo(corpo)
 
+
+# Lê o corpo do POST, chama `funcao` e escreve a resposta JSON em `manipulador`
+# (um BaseHTTPRequestHandler).
 def atender(manipulador, funcao):
     try:
         tamanho = int(manipulador.headers.get("Content-Length", "0"))
@@ -154,6 +178,9 @@ def atender(manipulador, funcao):
         status, dados = funcao(corpo)
     except SegredoAusente as erro:
         status, dados = 500, {"erro": f"Servidor sem configuração: {erro}."}
+    except Exception as erro:
+        # mostra a causa em vez de derrubar a função (ajuda a achar problemas na Vercel)
+        status, dados = 500, {"erro": f"Erro no servidor: {type(erro).__name__}: {erro}"}
     enviar(manipulador, status, dados)
 
 
@@ -165,6 +192,9 @@ def enviar(manipulador, status, dados):
     manipulador.send_header("Cache-Control", "no-store")
     manipulador.end_headers()
     manipulador.wfile.write(corpo)
+
+
+# Vercel
 
 class handler(BaseHTTPRequestHandler):
     def do_POST(self):
