@@ -1,8 +1,7 @@
 var app = document.getElementById("app");
-var sessao = null;      // código da jornada, dado pelo servidor
+var sessao = null;      // estado da jornada, lacrado pelo servidor
 var teclas = {};        // atalhos da tela atual: tecla -> função
 var travado = false;    // true enquanto espera o servidor ou mostra o certo/errado
-
 
 // Troca símbolos como < e & para o texto não virar HTML.
 function limpar(texto) {
@@ -98,7 +97,7 @@ function porcentagemXp(jogador) {
 }
 
 
-// servidor
+// falar com o servidor
 
 // Manda um POST em JSON. Devolve {ok, status, dados}.
 async function chamar(rota, corpo) {
@@ -132,9 +131,9 @@ async function novaJornada(codigo) {
   if (codigo) {
     corpo = { codigo: codigo };
   }
-  var r = await chamar("/api/novo", corpo);
+  var r = await chamar("/api/jogo", corpo);
   if (!r.ok) {
-    return r.dados.erro || "Não foi possível começar.";
+    return r.dados.erro || "Não foi possível começar (erro " + r.status + ").";
   }
   sessao = r.dados.sessao;
   await receber(r.dados, null, null);
@@ -143,7 +142,7 @@ async function novaJornada(codigo) {
 
 // Manda a resposta do jogador. `pedidoRespondido` e `escolha` servem para mostrar o certo/errado.
 async function enviar(resposta, pedidoRespondido, escolha) {
-  var r = await chamar("/api/responder", { sessao: sessao, resposta: resposta });
+  var r = await chamar("/api/jogo", { sessao: sessao, resposta: resposta });
   if (!r.ok) {
     if (r.status == 404) {
       aviso("A sessão expirou. Comece de novo.", true);
@@ -154,6 +153,7 @@ async function enviar(resposta, pedidoRespondido, escolha) {
     }
     return;
   }
+  sessao = r.dados.sessao;    // o estado mudou: a próxima chamada usa o novo
   await receber(r.dados, pedidoRespondido, escolha);
 }
 
@@ -261,7 +261,7 @@ function textoShiny(e) {
 }
 
 
-// tela inicial
+// ---------------------------------------------------------------- tela inicial
 
 function telaInicio() {
   mostrar(
@@ -310,7 +310,7 @@ function telaInicio() {
 }
 
 
-// escolha do inicial
+// ---------------------------------------------------------------- escolha do inicial
 
 function telaInicial(p) {
   var cartoes = "";
@@ -341,9 +341,9 @@ function telaInicial(p) {
 }
 
 
-// batalha
+// ---------------------------------------------------------------- batalha
 
-// Barra de vida em 3 pedaços; pedaços vazios foram perdidos.
+// Barra de vida em 3 pedaços; `vazios` pedaços já foram perdidos.
 function barraVida(vazios) {
   var html = '<div class="seg-barra">';
   for (var i = 0; i < 3; i++) {
@@ -428,7 +428,7 @@ function telaPergunta(p, fb) {
   } else {
     var dica = "teclas 1–" + p.opcoes.length;
     if (temItens) {
-      dica = "[0] itens · " + dica;
+      dica = "0 = itens · " + dica;
       botaoItens = '<button class="botao btn-itens" id="itens"><span class="num">0</span>Itens (' + p.itens_usaveis.length + ")</button>";
       atalhos["0"] = function () { enviar(null, null, null); };
     }
@@ -506,7 +506,7 @@ function telaSegundaChance(p) {
 }
 
 
-// resultado da batalha
+// ---------------------------------------------------------------- resultado da batalha
 
 function telaResultado(dados) {
   var r = acharEvento(dados, "resultado");
@@ -580,7 +580,7 @@ function telaResultado(dados) {
 }
 
 
-// oferta de nível
+// ---------------------------------------------------------------- oferta de nível
 
 function telaOferta(p) {
   var cards = "";
@@ -647,7 +647,7 @@ function telaSubstituir(p) {
 }
 
 
-// entre batalhas
+// ---------------------------------------------------------------- entre batalhas
 
 function telaEntre(p) {
   var ficha = "";
@@ -699,7 +699,7 @@ function ligarCopiar(codigo) {
 }
 
 
-// fim da jornada
+// ---------------------------------------------------------------- fim da jornada
 
 function resumo(j) {
   var cartas = "(nenhuma)";
