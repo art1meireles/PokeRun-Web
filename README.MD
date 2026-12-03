@@ -2,7 +2,7 @@
 
 O **PokeRun Web** é uma ramificação (*fork*) do [PokeRun](https://github.com/art1meireles/PokeRun), o jogo de terminal em Python que mistura **quiz de Pokémon** com mecânicas de **roguelike**. Você escolhe um Pokémon inicial e enfrenta oponentes respondendo perguntas. Cada vitória rende XP, e a meta é chegar ao **nível 100**. Uma derrota (sem proteção) encerra a jornada.
 
-Este projeto mantém as regras do PokeRun, mas é jogado **apenas no navegador**: um servidor em Python entrega as telas e as sprites animadas. Não há versão de terminal aqui; para ela, veja o repositório do PokeRun.
+Este projeto mantém as regras do PokeRun, mas é jogado **apenas no navegador**: páginas estáticas mais uma API em Python, pronta para a **Vercel**. Não há versão de terminal aqui; para ela, veja o repositório do PokeRun.
 
 > Estado atual: jogo funcional no navegador, sem dependências externas.
 
@@ -21,7 +21,8 @@ Este projeto mantém as regras do PokeRun, mas é jogado **apenas no navegador**
   - [Itens](#itens)
   - [Pokémon Shiny](#pokémon-shiny)
   - [Salvamento por código](#salvamento-por-código)
-- [Servidor e sprites](#servidor-e-sprites)
+- [Hospedagem na Vercel](#hospedagem-na-vercel)
+- [Como a versão web funciona](#como-a-versão-web-funciona)
 - [Estrutura do projeto](#estrutura-do-projeto)
 - [Dados do jogo](#dados-do-jogo)
 - [Testes e simulação](#testes-e-simulação)
@@ -36,6 +37,8 @@ Este projeto mantém as regras do PokeRun, mas é jogado **apenas no navegador**
 
 ## Como executar
 
+Para testar no seu computador:
+
 ```bash
 git clone <endereço do repositório do PokeRun Web>
 cd PokeRunWeb
@@ -44,10 +47,7 @@ python servidor.py
 
 Depois abra `http://127.0.0.1:8000` no navegador. (Em alguns sistemas o comando é `python3 servidor.py`.)
 
-```bash
-python servidor.py --host 0.0.0.0              # acessível por outras máquinas da rede
-PORT=10000 python servidor.py --host 0.0.0.0   # porta vinda do ambiente (hospedagem)
-```
+Para publicar na internet, veja [Hospedagem na Vercel](#hospedagem-na-vercel).
 
 ## Como jogar
 
@@ -155,15 +155,24 @@ Para salvar, aperte **S** entre duas batalhas. Para retomar, escolha **Continuar
 
 Só o **progresso** é guardado. Os sorteios depois de continuar são novos.
 
-## Servidor e sprites
+## Hospedagem na Vercel
 
-Como funciona:
+O site é formado por páginas estáticas (`public/`) e uma função em Python (`api/jogo.py`). Como a Vercel não mantém um processo ligado, o servidor **não guarda nada** entre uma resposta e outra.
 
-- O jogo roda em `jogo_web.py`: cada jornada é um objeto `Jogo` que guarda em que etapa está e, a cada resposta, avança até a próxima decisão (sem threads). As mesmas regras, escritas em sequência simples. Quando o jogo precisa de uma escolha, vira um **pedido** (`inicial`, `pergunta`, `itens`, `segunda_chance`, `oferta`, `substituir`, `entre`); o que acontece sem exigir escolha vira **evento** (`resposta`, `resultado`, `level_up`, `item_ganho`...).
-- A API tem duas rotas JSON: `POST /api/novo` (`{"codigo": "PKRN-..."}` é opcional) e `POST /api/responder` (`{"sessao": ..., "resposta": ...}`). Cada resposta traz `eventos`, `pedido`, `fim` e `jogador`.
-- O servidor valida toda resposta. A alternativa certa só é enviada depois que a pergunta é respondida.
-- As jornadas ficam na memória do servidor e expiram após 30 minutos parado. Reiniciar o servidor apaga as jornadas em andamento; o código de salvamento continua valendo.
-- Para guardar a jornada no navegador, use o código mostrado em **Salvar e sair**.
+1. Suba o projeto para o GitHub e importe o repositório na Vercel (preset **Other**; não precisa de Build Command).
+2. Em **Settings → Environment Variables**, crie `POKERUN_SEGREDO` com um texto longo e aleatório (por exemplo, 40 caracteres) e faça um novo deploy. Sem isso, a API responde com erro de configuração.
+3. Pronto: a Vercel serve `public/` na raiz do site e `api/jogo.py` em `/api/jogo`.
+
+Guarde o segredo com cuidado: ele protege o estado da jornada. Se você trocar o segredo, as jornadas em andamento deixam de funcionar (os códigos de salvamento continuam valendo).
+
+Para testar localmente sem a Vercel, use `python servidor.py`. Ele faz o mesmo papel das funções de `api/`, com o mesmo código (`api/jogo.py`).
+
+## Como a versão web funciona
+
+- O jogo roda em `jogoweb.py`: a cada resposta, o servidor reconstrói a jornada a partir do estado enviado pelo navegador, avança até a próxima decisão e devolve o novo estado. Quando o jogo precisa de uma escolha, vira um **pedido** (`inicial`, `pergunta`, `itens`, `segunda_chance`, `oferta`, `substituir`, `entre`); o que acontece sem exigir escolha vira **evento** (`resposta`, `resultado`, `level_up`, `item_ganho`...).
+- O estado viaja dentro do campo `sessao`: um texto **cifrado e autenticado** (em `api/jogo.py`, só biblioteca padrão). O jogador não consegue ler a alternativa certa nem alterar o estado. A alternativa certa só é enviada depois que a pergunta é respondida.
+- A API tem uma única rota JSON, `POST /api/jogo`: sem `sessao` no corpo começa a jornada (`{"codigo": "PKRN-..."}` é opcional); com `sessao` responde (`{"sessao": ..., "resposta": ...}`). Cada resposta traz `eventos`, `pedido`, `fim`, `jogador` e uma `sessao` nova, que deve ser usada na chamada seguinte.
+- Como não há nada guardado no servidor, quem guardar uma `sessao` antiga pode reenviá-la e tentar outra resposta à mesma pergunta. O código de salvamento já permite recomeçar de um ponto, então isso não foi tratado como falha. Para impedir, seria preciso um banco de dados.
 
 **Sprites.** `sprites.py` concentra os endereços (por padrão, as animações do site pokemondb.net, versão Black/White). O arquivo de cada Pokémon é o nome em minúsculas; os poucos que fogem disso (`Nidoran♀`, `Nidoran♂`, `Mr. Mime`, `Farfetch'd`) estão em `ESPECIAIS`. Para usar arquivos próprios, troque os endereços em `MODELOS`. Se uma imagem não carregar, a tela mostra uma caixa com o nome do Pokémon.
 
@@ -171,11 +180,18 @@ Como funciona:
 
 ```
 PokeRunWeb/
+├── api/
+│   └── jogo.py       # Função da Vercel: API (POST /api/jogo) + selo do estado
+├── public/
+│   ├── index.html    # Página única
+│   ├── style.css     # Layout para celular e computador
+│   ├── app.js        # Telas e atalhos do jogo
+│   └── fonts/        # Fonte do jogo
+├── jogoweb.py       # A jornada da versão web, passo a passo
+├── sprites.py       # Endereços das sprites dos Pokémon
+├── servidor.py      # Servidor local para testar (python servidor.py)
 ├── main.py          # Laço da jornada (usado só pelos testes e pela simulação)
 ├── batalha.py       # Regras de uma batalha (acertos, erros, itens)
-├── jogoweb.py      # Jornada da versão web, passo a passo (pedidos e eventos)
-├── servidor.py      # Servidor HTTP (arquivos de web/ + API JSON)
-├── sprites.py       # Endereços das sprites dos Pokémon
 ├── jogador.py       # Estado do jogador (Pokémon, XP, cartas, itens)
 ├── experiencia.py   # Fórmulas de XP e nível
 ├── oponentes.py     # Sorteio de oponentes, faixas de nível e dificuldades
@@ -185,12 +201,8 @@ PokeRunWeb/
 ├── shiny.py         # Lógica dos encontros Shiny
 ├── salvamento.py    # Geração e leitura do código de salvamento
 ├── codigos.py       # Tabelas de letras usadas no código de salvamento
-├── teste.py         # Testes automáticos e simulação de balanceamento
-├── teste_web.py     # Testes da versão web (sprites, jogo e servidor)
-├── web/
-│   ├── index.html   # Página única
-│   ├── style.css   # Layout para celular e computador
-│   └── app.js       # Telas e atalhos do jogo
+├── teste.py         # Testes das regras e simulação de balanceamento
+├── teste_web.py     # Testes da versão web (selo, API e servidores)
 └── dados/
     ├── pokemon.json    # Pokémon (iniciais e oponentes) e seus tipos
     ├── perguntas.json  # Perguntas por dificuldade
@@ -198,7 +210,7 @@ PokeRunWeb/
     └── itens.json      # Itens e seus efeitos
 ```
 
-O jogo no navegador roda em `jogo_web.py`. `main.py` e `batalha.py` guardam as mesmas regras em forma de laço, conversando com um objeto `ui`; o `teste.py` usa um robô no lugar do jogador para validar as regras e simular jornadas. Ao mudar uma regra, atualize os dois lugares.
+O jogo no navegador roda em `jogoweb.py`. `main.py` e `batalha.py` guardam as mesmas regras em forma de laço, conversando com um objeto `ui`; o `teste.py` usa um robô no lugar do jogador para validar as regras e simular jornadas. Ao mudar uma regra, atualize os dois lugares.
 
 ## Dados do jogo
 
@@ -233,7 +245,7 @@ python teste_web.py
 ## Como contribuir com conteúdo
 
 - **Nova pergunta:** adicione um item na dificuldade certa em `dados/perguntas.json`.
-- **Novo Pokémon oponente:** adicione em `dados/pokemon.json` (na versão web, confira se o nome em minúsculas é o nome do arquivo da sprite; se não for, inclua em `ESPECIAIS` no `sprites.py`).
+- **Novo Pokémon oponente:** adicione em `dados/pokemon.json` (confira se o nome em minúsculas é o nome do arquivo da sprite; se não for, inclua em `ESPECIAIS` no `sprites.py`).
 - **Nova carta ou item:** inclua no JSON correspondente **e** registre uma letra (item) ou três letras (carta) em `codigos.py`. Sem isso o jogo se recusa a iniciar, já que `salvamento.py` valida as tabelas ao importar.
 
 Depois rode `python teste.py` (e `python teste_web.py`) para garantir que nada quebrou.
